@@ -1,20 +1,20 @@
-name: Profile cards
+name: City grid screen
 
-# Renders the star map and the stats card from public profile data and
-# publishes them to the `output` branch, which the README embeds.
+# Fills the LED screen of the README scene with public profile data
+# (contributions, streaks, top languages) and commits it when it changed.
 on:
   schedule:
     - cron: "17 4 * * *"   # daily, 04:17 UTC
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["scripts/**", ".github/workflows/profile-cards.yml"]
+    paths: ["scripts/**", "assets/scene/data-bg.svg", ".github/workflows/profile-cards.yml"]
 
 permissions:
   contents: write
 
 concurrency:
-  group: profile-cards
+  group: city-grid
   cancel-in-progress: true
 
 jobs:
@@ -23,20 +23,18 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Render cards
+      - name: Render the data screen
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROFILE_LOGIN: ${{ github.repository_owner }}
-        run: python3 scripts/render.py --out dist
-
-      - name: Publish to the output branch
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd dist
-          git init -q -b output
-          git add .
-          git -c user.name="github-actions[bot]" \
-              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -q -m "Update profile cards"
-          git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" output
+          python3 scripts/render.py --out dist
+          cp dist/data.svg assets/scene/data.svg
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet; then echo "No change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Update city grid screen"
+          git push
