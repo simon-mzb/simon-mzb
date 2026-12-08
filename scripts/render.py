@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fills the LED screen of the neon city with live profile data.
 
-Reads assets/scene/data-bg.svg (the static part of the scene slice) and writes
-dist/data.svg with weekly contributions drawn as a pixel bar chart, plus total,
+Reads assets/scene/city-bg.svg (screen plus street, the bottom slice) and writes
+dist/city.svg with weekly contributions drawn as a pixel bar chart, plus total,
 streaks and top languages. Only public data is read. Needs GITHUB_TOKEN (the
 Actions token is enough).
 
@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 LOGIN = os.environ.get("PROFILE_LOGIN", "simon-mzb")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCENE = os.path.join(ROOT, "assets", "scene")
-BG = os.path.join(SCENE, "data-bg.svg")
+BG = os.path.join(SCENE, "city-bg.svg")
 # Pixel fonts (Silkscreen, Press Start 2P; SIL Open Font License 1.1) as outlines, in font units.
 GLYPHS = json.load(open(os.path.join(ROOT, "assets", "scene", "glyphs.json")))
 FPX = 125  # font units per font pixel, for both fonts
@@ -244,6 +244,15 @@ def neon(markup, color, cls=""):
     return f'<g{c}><g filter="url(#glow)" opacity=".9" shape-rendering="auto">{glow}</g>{markup}</g>'
 
 
+def marquee(x, y, w, h, step=4):
+    """Chase lights around a sign, like a theatre marquee: alternate bulbs blink in turn."""
+    pts = [(x + 2 + i, y + 1) for i in range(0, w - 3, step)]
+    pts += [(x + w - 2, y + 2 + i) for i in range(step, h - 4, step)]
+    pts += [(x + w - 2 - i, y + h - 2) for i in range(0, w - 3, step)]
+    pts += [(x + 1, y + h - 2 - i) for i in range(step, h - 4, step)]
+    return "".join(f'<rect class="mq{1 + k % 2}" x="{bx}" y="{by}" width="1" height="1" fill="#ffe9a8"/>' for k, (bx, by) in enumerate(pts))
+
+
 def shops(user):
     parts = json.load(open(os.path.join(SCENE, "shop-parts.json")))
     repos = top_repos(user)
@@ -254,7 +263,9 @@ def shops(user):
         t, tw = text("silk", title, cx, 18, px=2, anchor="middle", fill=core)
         st, sw = text("silk", sub, cx, 28, px=1, anchor="middle", fill="#e9e2ff")
         pw = max(tw, sw) + 12
-        body.append(f'<rect x="{cx - pw / 2:.0f}" y="3" width="{pw:.0f}" height="30" fill="#0d0618" stroke="#2b1a44"/>')
+        rx = round(cx - pw / 2)
+        body.append(f'<rect x="{rx}" y="3" width="{pw:.0f}" height="30" fill="#0d0618" stroke="#2b1a44"/>')
+        body.append(marquee(rx, 3, round(pw), 30))
         body.append(neon(t, col, cls) + neon(st, "#c9b6ff"))
         body.append(f'<g transform="translate({x0} 0)">{parts[interior(repo, x0)]}</g>')
         chosen.append((repo, title, sub))
@@ -353,7 +364,8 @@ def screen(user):
         out.append(f'<rect x="{x + .5:g}" y="80.5" width="{round(w) + 7}" height="10" fill="none" stroke="{col}" stroke-opacity=".6"/>{g}')
         x += w + 14
     alt = (f"{cal['totalContributions']} contributions in the last 12 months, current streak {cur} days, "
-           f"longest streak {longest} days, top languages: " + ", ".join(n for n, _, _ in langs))
+           f"longest streak {longest} days, top languages: " + ", ".join(n for n, _, _ in langs) +
+           ". Below it, a rainy neon street with traffic.")
     return "".join(out), "".join(css), alt
 
 
@@ -372,7 +384,7 @@ def main():
     svg = open(BG, encoding="utf-8").read()
     svg = svg.replace("<!--DATA-->", body).replace("/*CSS*/", css).replace("LABEL", escape(alt))
     os.makedirs(args.out, exist_ok=True)
-    with open(os.path.join(args.out, "data.svg"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(args.out, "city.svg"), "w", encoding="utf-8") as fh:
         fh.write(svg)
     labels = write_shops(user, args.out)
     write_terminal(user, args.out)
