@@ -137,7 +137,9 @@ def terminal(user):
     lines = list(INTRO)
     for label, repo in zip(("> now_playing", "> side_quest"), recent_repos(user)):
         lines += [(label, PINK), (blurb(repo), "#e8f7ff")]
-    lx, ly0, lh, width = 47, 22, 10.5, 230
+    # the final prompt line must stay inside the board (inner bottom at y 102)
+    lx, ly0, width = 47, 22, 230
+    lh = min(10.5, int((100 - ly0) / len(lines) * 2) / 2)
     css, texts, covers = [], [], []
     t = 1.0
     for i, (s, col) in enumerate(lines):
@@ -263,8 +265,10 @@ def write_shops(user, out):
         if i >= len(chosen):
             break
         repo, title, sub = chosen[i]
-        label = f"Shop sign: {title} {sub.lower()}. Opens the {repo['name']} repository."
-        part = svg.replace('viewBox="0 0 320 90" width="1280"', f'viewBox="{i * 160} 0 160 90" width="640"').replace("LABEL", escape(label, {'"': "&quot;"}))
+        label = f"Featured project shop: {title} {sub.lower()}. Click to open the {repo['name']} repository."
+        import re
+        h = int(re.search(r'viewBox="0 0 320 (\d+)"', svg).group(1))
+        part = svg.replace(f'viewBox="0 0 320 {h}" width="1280"', f'viewBox="{i * 160} 0 160 {h}" width="640"').replace("LABEL", escape(label, {'"': "&quot;"}))
         with open(os.path.join(out, f"shop-{side}.svg"), "w", encoding="utf-8") as fh:
             fh.write(part)
         labels.append((side, repo["url"], label))
