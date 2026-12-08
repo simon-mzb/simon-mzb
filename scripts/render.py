@@ -18,6 +18,7 @@ BG = os.path.join(SCENE, "data-bg.svg")
 # Pixel fonts (Silkscreen, Press Start 2P; SIL Open Font License 1.1) as outlines, in font units.
 GLYPHS = json.load(open(os.path.join(ROOT, "assets", "scene", "glyphs.json")))
 FPX = 125  # font units per font pixel, for both fonts
+VT = json.load(open(os.path.join(ROOT, "assets", "scene", "glyphs-vt.json")))  # VT323, same licence
 
 PINK, CYAN, YEL, PURP, GREEN = "#ff2a6d", "#05d9e8", "#ffd319", "#b967ff", "#3dffa0"
 
@@ -110,11 +111,92 @@ def languages(repos, top=3):
     return out
 
 
+# ---------------------------------------------------------------- terminal
+
+INTRO = [
+    ("> whoami", PINK),
+    ("simon  //  NLP, LLMs & human-AI interaction", "#e8f7ff"),
+    ("into language models, how people work with them,", "#9fe9f2"),
+    ("and all kinds of tinkering on the side.", "#9fe9f2"),
+]
+TERM_BG, TERM_T = "#0b0a1e", 26.0
+
+
+def vt_text(s, x, y, px=0.4):
+    sc = px / 40
+    parts, cx = [], x
+    for c in s:
+        adv, d = VT.get(c, VT["?"])
+        if d:
+            parts.append(f'<path transform="translate({cx:g} {y:g}) scale({sc:g} {-sc:g})" d="{d}"/>')
+        cx += adv * sc
+    return "".join(parts), cx - x
+
+
+def blurb(repo, limit=50):
+    """One line about a repo: its description, or its name in words, cut at a word boundary."""
+    s = (repo.get("description") or repo["name"].replace("-", " ").replace("_", " ")).strip()
+    s = s.split(". ")[0].rstrip(".")
+    if len(s) <= limit:
+        return s
+    cut = s[:limit - 3].rsplit(" ", 1)[0].rstrip(",;:")
+    return cut + "..."
+
+
+def recent_repos(user, n=2):
+    repos = [r for r in user["repositories"]["nodes"]
+             if r.get("name") and r["name"].lower() != LOGIN.lower() and not r.get("isArchived")]
+    repos.sort(key=lambda r: r.get("pushedAt", ""), reverse=True)
+    return repos[:n]
+
+
+def terminal(user):
+    lines = list(INTRO)
+    for label, repo in zip(("> now_playing", "> side_quest"), recent_repos(user)):
+        lines += [(label, PINK), (blurb(repo), "#e8f7ff")]
+    lx, ly0, lh, width = 47, 22, 10.5, 230
+    css, texts, covers = [], [], []
+    t = 1.0
+    for i, (s, col) in enumerate(lines):
+        y = ly0 + i * lh
+        d, w = vt_text(s, lx, y)
+        texts.append(f'<g fill="{col}">{d}</g>')
+        dur = max(len(s) * 0.045, .4)
+        a, b = t / TERM_T * 100, (t + dur) / TERM_T * 100
+        nxt = t + dur + (0.9 if s.startswith(">") else 0.35)
+        c = nxt / TERM_T * 100
+        css.append(f".ty{i}{{animation:ty{i} {TERM_T}s linear infinite}}"
+                   f"@keyframes ty{i}{{0%,{a:.2f}%{{transform:translateX(0)}}{b:.2f}%,94%{{transform:translateX({w + 6:.1f}px)}}95%,100%{{transform:translateX(0)}}}}"
+                   f".cu{i}{{animation:cu{i} {TERM_T}s steps(1) infinite}}"
+                   f"@keyframes cu{i}{{0%,{a:.2f}%{{opacity:0}}{a + .05:.2f}%,{c:.2f}%{{opacity:.85}}{c + .05:.2f}%,100%{{opacity:0}}}}")
+        covers.append(f'<g class="ty{i}"><rect x="{lx - 1}" y="{y - 8}" width="{width}" height="{lh}" fill="{TERM_BG}"/>'
+                      f'<rect class="cu{i}" x="{lx}" y="{y - 7}" width="4" height="8" fill="{CYAN}"/></g>')
+        t = nxt
+    py = ly0 + len(lines) * lh
+    pd, pw = vt_text(">", lx, py)
+    a = t / TERM_T * 100
+    css.append(f".pr{{animation:pr {TERM_T}s steps(1) infinite}}@keyframes pr{{0%,{a:.2f}%{{opacity:0}}{a + .1:.2f}%,94%{{opacity:1}}95%,100%{{opacity:0}}}}")
+    prompt = f'<g class="pr"><g fill="{PINK}">{pd}</g><rect class="cur" x="{lx + pw + 3:.1f}" y="{py - 7}" width="4" height="8" fill="{CYAN}"/></g>'
+    alt = "Terminal: " + " / ".join(s for s, _ in lines)
+    return "".join(texts) + "".join(covers) + prompt, "".join(css), alt
+
+
+def write_terminal(user, out):
+    body, css, alt = terminal(user)
+    svg = open(os.path.join(SCENE, "about-bg.svg"), encoding="utf-8").read()
+    svg = svg.replace("<!--TERM-->", body).replace("/*CSS*/", css).replace("LABEL", escape(alt, {'"': "&quot;"}))
+    with open(os.path.join(out, "about.svg"), "w", encoding="utf-8") as fh:
+        fh.write(svg)
+    return alt
+
+
 # ---------------------------------------------------------------- shops
 
 SLOTS = [(32, 152, PINK, "#ffc2d9", "fk"), (168, 288, GREEN, "#d0ffe9", "fk2")]
 THEMES = [("appliances", ("eco", "energy", "household", "appliance", "nudge", "sustain", "climate")),
-          ("lab", ("nlp", "llm", "language", "model", "detect", "bert", "transformer", "classif", "ml", "ai"))]
+          ("lab", ("nlp", "llm", "language", "model", "detect", "bert", "transformer", "classif", "machine learning")),
+          ("library", ("thesis", "paper", "research", "study", "survey", "literature", "notes", "book"))]
+# A repo topic such as neon-lab, neon-appliances, neon-library or neon-monitors picks the interior directly.
 
 
 def top_repos(user, n=2):
@@ -143,8 +225,11 @@ def sign_text(repo):
 
 
 def interior(repo, slot):
-    hay = " ".join([repo["name"], repo.get("description") or ""] +
-                   [t["topic"]["name"] for t in (repo.get("repositoryTopics") or {}).get("nodes", [])]).lower()
+    topics = [t["topic"]["name"] for t in (repo.get("repositoryTopics") or {}).get("nodes", [])]
+    for t in topics:
+        if t.startswith("neon-") and t[5:] in ("lab", "appliances", "library", "monitors"):
+            return t[5:]
+    hay = " ".join([repo["name"], repo.get("description") or ""] + topics).lower()
     for kind, keys in THEMES:
         if any(k in hay for k in keys):
             return kind
@@ -290,6 +375,7 @@ def main():
     with open(os.path.join(args.out, "data.svg"), "w", encoding="utf-8") as fh:
         fh.write(svg)
     labels = write_shops(user, args.out)
+    write_terminal(user, args.out)
     if args.readme:
         update_readme(args.readme, labels)
     print("wrote", sorted(os.listdir(args.out)), "shops:", [u for _, u, _ in labels])
