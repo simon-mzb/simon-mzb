@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Fills the LED screen of the neon city with live profile data.
+"""Fills the neon city with live public profile data, once a day.
 
-Reads assets/scene/city-bg.svg (screen plus street, the bottom slice) and writes
-dist/city.svg with weekly contributions drawn as a pixel bar chart, plus total,
-streaks and top languages. Only public data is read. Needs GITHUB_TOKEN (the
-Actions token is enough).
+- bazaar.svg: the ramen bar's window sign counts contributions of the last year
+  as bowls served; the chalkboard lists the top languages.
+- about.svg: the terminal names the two most recently pushed public repos.
+- shop-left/right.svg: the two most successful public repos get the shop fronts.
+
+Only public data is read. Needs GITHUB_TOKEN (the Actions token is enough).
 
 Local preview without network: python scripts/render.py --fixture fixture.json
 """
@@ -14,7 +16,6 @@ from xml.sax.saxutils import escape
 LOGIN = os.environ.get("PROFILE_LOGIN", "simon-mzb")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCENE = os.path.join(ROOT, "assets", "scene")
-BG = os.path.join(SCENE, "city-bg.svg")
 # Pixel fonts (Silkscreen, Press Start 2P; SIL Open Font License 1.1) as outlines, in font units.
 GLYPHS = json.load(open(os.path.join(ROOT, "assets", "scene", "glyphs.json")))
 FPX = 125  # font units per font pixel, for both fonts
@@ -74,25 +75,6 @@ def text(font, s, x, y, px=1, anchor="start", fill="#fff"):
             parts.append(f'<path transform="translate({x:g} {y:g}) scale({sc:g} {-sc:g})" d="{d}"/>')
         x += adv * sc
     return f'<g fill="{fill}">{"".join(parts)}</g>', w
-
-
-def streaks(days):
-    today = dt.date.today()
-    counts = [(dt.date.fromisoformat(d["date"]), d["contributionCount"]) for d in days]
-    counts = [c for c in counts if c[0] <= today]
-    longest = run = 0
-    for _, n in counts:
-        run = run + 1 if n > 0 else 0
-        longest = max(longest, run)
-    current = 0
-    rev = counts[::-1]
-    if rev and rev[0][1] == 0:  # no contribution yet today does not break the streak
-        rev = rev[1:]
-    for _, n in rev:
-        if n == 0:
-            break
-        current += 1
-    return current, longest
 
 
 def languages(repos, top=3):
@@ -299,74 +281,20 @@ def update_readme(path, labels):
         fh.write(md)
 
 
-# ---------------------------------------------------------------- data screen
+# ---------------------------------------------------------------- bazaar
 
-def screen(user):
-    cal = user["contributionsCollection"]["contributionCalendar"]
-    weeks = cal["weeks"][-53:]
-    days = [d for w in cal["weeks"] for d in w["contributionDays"]]
-    cur, longest = streaks(days)
-    langs = languages(user["repositories"])
-    sums = [sum(d["contributionCount"] for d in w["contributionDays"]) for w in weeks]
-    peak = max(sums) or 1
-
-    css, out = [], []
-    # header
-    g, _ = text("silk", "CONTRIBUTIONS", 44, 17, fill=YEL)
-    out.append(g)
-    g, _ = text("ps2p", f"{cal['totalContributions']:,}", 203, 18, anchor="end", fill=PINK)
-    out.append(f'<g filter="url(#glow2)" opacity=".8">{g}</g>{g}')
-    # weekly bars, 2 px wide with a 1 px gap
-    x0, base, maxh = 44, 66, 38
-    T = 14.0
-    for i, n in enumerate(sums):
-        h = 0 if n == 0 else max(2, round(n / peak * maxh))
-        x = x0 + i * 3
-        out.append(f'<rect x="{x}" y="{base}" width="2" height="1" fill="#1c1830"/>')
-        if not h:
-            continue
-        col = CYAN if h < maxh * .34 else (PURP if h < maxh * .67 else PINK)
-        start = 2 + i * 0.9
-        css.append(f".b{i}{{animation:b{i} {T}s steps(6) infinite}}"
-                   f"@keyframes b{i}{{0%,{start:.1f}%{{transform:scaleY(0)}}{start + 4:.1f}%,92%{{transform:scaleY(1)}}97%,100%{{transform:scaleY(0)}}}}")
-        out.append(f'<g class="b{i}" style="transform-box:fill-box;transform-origin:bottom">'
-                   f'<rect x="{x}" y="{base - h}" width="2" height="{h}" fill="{col}" opacity=".85"/>'
-                   f'<rect x="{x}" y="{base - h}" width="2" height="1" fill="#fff"/></g>')
-    # month ticks
-    last = None
-    for i, w in enumerate(weeks):
-        d = dt.date.fromisoformat(w["contributionDays"][0]["date"])
-        if d.month != last and i < len(weeks) - 4:
-            last = d.month
-            if d.month in (1, 4, 7, 10):
-                g, _ = text("silk", d.strftime("%b"), x0 + i * 3, base + 9, fill="#5a4a7a")
-                out.append(g)
-    # top languages, right panel
-    px0 = 214
-    out.append(f'<rect x="{px0 - 4}" y="10" width="1" height="58" fill="#1c1830"/>')
-    g, _ = text("silk", "TOP LANG", px0, 17, fill=YEL)
-    out.append(g)
-    for k, (name, share, col) in enumerate(langs[:4]):
-        y = 30 + k * 12
-        short = {"Jupyter Notebook": "Jupyter"}.get(name, name)[:9]
-        g, _ = text("silk", short, px0 + 6, y, fill="#d8cff0")
-        out.append(f'<rect x="{px0}" y="{y - 5}" width="4" height="5" fill="{escape(col)}"/>{g}')
-        out.append(f'<rect x="{px0}" y="{y + 2}" width="62" height="1" fill="#1c1830"/>'
-                   f'<rect x="{px0}" y="{y + 2}" width="{max(share * 62, 1):.1f}" height="1" fill="{escape(col)}"/>')
-    # decorative status light
-    g, _ = text("silk", "GRID LINK", px0 + 8, 88, fill=YEL)
-    out.append(f'<g class="blink" style="animation-duration:1.4s"><rect x="{px0}" y="83" width="4" height="4" fill="{YEL}"/>{g}</g>')
-    # stat chips
-    chips = [(f"STREAK {cur}D", CYAN), (f"BEST {longest}D", PURP), (f"REPOS {user['repositories']['totalCount']}", GREEN)]
-    x = 44
-    for label, col in chips:
-        g, w = text("silk", label, x + 4, 88, fill=col)
-        out.append(f'<rect x="{x + .5:g}" y="80.5" width="{round(w) + 7}" height="10" fill="none" stroke="{col}" stroke-opacity=".6"/>{g}')
-        x += w + 14
-    alt = (f"{cal['totalContributions']} contributions in the last 12 months, current streak {cur} days, "
-           f"longest streak {longest} days, top languages: " + ", ".join(n for n, _, _ in langs) +
-           ". Below it, a rainy neon street with traffic.")
-    return "".join(out), "".join(css), alt
+def bazaar(user):
+    """Ramen window sign: contributions of the last year as bowls served. Chalkboard: top languages."""
+    total = user["contributionsCollection"]["contributionCalendar"]["totalContributions"]
+    t, _ = text("ps2p", f"{total}", 48, 68, anchor="middle", fill="#ffc2d9")
+    b, _ = text("silk", "BOWLS", 48, 72.6, px=.6, anchor="middle", fill="#7ef9ff")
+    sign = (f'<g class="fk2">{neon(t, PINK)}</g>{b}')
+    board = []
+    for k, (name, share, col) in enumerate(languages(user["repositories"])[:3]):
+        y = 78 + k * 5
+        g, _ = text("silk", name[:2], 110, y, px=.8, fill="#e8f0e8")
+        board.append(f'{g}<rect x="118" y="{y - 3}" width="{max(1, round(share * 5))}" height="2" fill="{escape(col)}"/>')
+    return sign, "".join(board), f"{total} bowls served"
 
 
 def main():
@@ -380,11 +308,13 @@ def main():
             user = json.load(fh)
     else:
         user = fetch(os.environ["GITHUB_TOKEN"])
-    body, css, alt = screen(user)
-    svg = open(BG, encoding="utf-8").read()
-    svg = svg.replace("<!--DATA-->", body).replace("/*CSS*/", css).replace("LABEL", escape(alt))
     os.makedirs(args.out, exist_ok=True)
-    with open(os.path.join(args.out, "city.svg"), "w", encoding="utf-8") as fh:
+    sign, board, _ = bazaar(user)
+    svg = open(os.path.join(SCENE, "bazaar-bg.svg"), encoding="utf-8").read()
+    svg = svg.replace("<!--BOWLS-->", sign).replace("<!--MENU-->", board).replace("/*CSS*/", "").replace(
+        "LABEL", escape(f"Bazaar under the street: a ramen bar whose neon window sign counts {user['contributionsCollection']['contributionCalendar']['totalContributions']} bowls, "
+                        "one for each contribution this year, food stalls, a repair shop, a florist, and people with neon umbrellas."))
+    with open(os.path.join(args.out, "bazaar.svg"), "w", encoding="utf-8") as fh:
         fh.write(svg)
     labels = write_shops(user, args.out)
     write_terminal(user, args.out)
