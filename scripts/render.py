@@ -32,6 +32,7 @@ query($login: String!) {
         weeks { contributionDays { date contributionCount } }
       }
     }
+    pullRequests(states: MERGED) { totalCount }
     repositories(first: 100, ownerAffiliations: OWNER, privacy: PUBLIC, isFork: false) {
       totalCount
       nodes {
@@ -283,6 +284,47 @@ def update_readme(path, labels):
 
 # ---------------------------------------------------------------- bazaar
 
+def streak(user):
+    """Current run of days with at least one contribution (today may still be empty)."""
+    days = [d for w in user["contributionsCollection"]["contributionCalendar"]["weeks"] for d in w["contributionDays"]]
+    days.sort(key=lambda d: d["date"])
+    if days and days[-1]["contributionCount"] == 0:
+        days = days[:-1]
+    n = 0
+    for d in reversed(days):
+        if d["contributionCount"] == 0:
+            break
+        n += 1
+    return n
+
+
+def holo(markup, col):
+    """Hologram look for render-time text: colour fringes, glow, crisp core."""
+    import re
+    l = re.sub(r'<g fill="[^"]*"', '<g fill="#ff2a6d" opacity=".4" transform="translate(-1 0)"', markup, count=1)
+    r = re.sub(r'<g fill="[^"]*"', '<g fill="#05d9e8" opacity=".4" transform="translate(1 0)"', markup, count=1)
+    return l + r + neon(markup, col)
+
+
+def stat_panel(x, y, w, h, big, small, col, core, cls):
+    """A small holo panel: the number big, what it means in plain words below it."""
+    cx = x + w / 2
+    t, _ = text("silk", big, cx, y + 12, px=2, anchor="middle", fill=core)
+    b, bw = text("silk", small, cx, y + h - 3, px=1, anchor="middle", fill="#ffffff")
+    lines = "".join(f'<rect x="{x}" y="{yy}" width="{w}" height="1" fill="#05030a" opacity=".3"/>' for yy in range(y + 2, y + h - 1, 2))
+    return (f'<g class="{cls}"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{col}" opacity=".10"/>'
+            f'<rect x="{x}" y="{y}" width="{w}" height="1" fill="{col}" opacity=".6"/>{holo(t, col)}{lines}'
+            f'<rect x="{cx - bw / 2 - 2:.0f}" y="{y + h - 9}" width="{bw + 4:.0f}" height="8" fill="#05030a" opacity=".7"/>{b}</g>')
+
+
+def shop_stats(user):
+    """Grill: current streak. Repair: merged pull requests. Florist: stars on public repos."""
+    stars = sum(r["stargazerCount"] for r in user["repositories"]["nodes"])
+    prs = user.get("pullRequests", {}).get("totalCount", 0)
+    return {"GRILL": stat_panel(150, 82, 38, 20, f"{streak(user)}D", "STREAK", "#ffd319", "#fff6c8", "hf2"),
+            "REPAIR": stat_panel(203, 72, 52, 20, f"{prs}", "MERGED PRS", "#05d9e8", "#d8fcff", "hf3"),
+            "FLOWERS": stat_panel(285, 56, 28, 20, f"{stars}", "STARS", "#3dffa0", "#d8ffe8", "hf")}, (streak(user), prs, stars)
+
 def bazaar(user):
     """Ramen window sign: contributions of the last year as bowls served. Chalkboard: top languages."""
     total = user["contributionsCollection"]["contributionCalendar"]["totalContributions"]
@@ -292,8 +334,10 @@ def bazaar(user):
     fr_l = t.replace('fill="#ffd6e8"', 'fill="#ff2a6d" opacity=".4" transform="translate(-1 0)"', 1)
     fr_r = t.replace('fill="#ffd6e8"', 'fill="#05d9e8" opacity=".4" transform="translate(1 0)"', 1)
     lines = "".join(f'<rect x="30" y="{y}" width="36" height="1" fill="#2a0a1a" opacity=".35"/>' for y in range(58, 78, 2))
+    plain, pw = text("silk", "CONTRIBS", 48, 84, px=1, anchor="middle", fill="#ffffff")
     sign = (f'<g class="hf"><rect x="30" y="56" width="36" height="22" fill="#ff2a6d" opacity=".08"/>{fr_l}{fr_r}'
-            f'{neon(t, PINK)}{b}{lines}</g>')
+            f'{neon(t, PINK)}{b}{lines}</g>'
+            f'<rect x="{48 - pw / 2 - 2:.0f}" y="78" width="{pw + 4:.0f}" height="8" fill="#05030a" opacity=".7"/>{plain}')
     board = []
     for k, (name, share, col) in enumerate(languages(user["repositories"])[:3]):
         y = 78 + k * 5
@@ -315,10 +359,14 @@ def main():
         user = fetch(os.environ["GITHUB_TOKEN"])
     os.makedirs(args.out, exist_ok=True)
     sign, board, _ = bazaar(user)
+    panels, (st, prs, stars) = shop_stats(user)
     svg = open(os.path.join(SCENE, "city-bg.svg"), encoding="utf-8").read()
-    svg = svg.replace("<!--BOWLS-->", sign).replace("<!--MENU-->", board).replace("/*CSS*/", "").replace(
+    svg = svg.replace("<!--BOWLS-->", sign).replace("<!--MENU-->", board)
+    for k, v in panels.items():
+        svg = svg.replace(f"<!--{k}-->", v)
+    svg = svg.replace("/*CSS*/", "").replace(
         "LABEL", escape(f"Bazaar above a rainy neon street: a ramen bar whose neon window sign counts {user['contributionsCollection']['contributionCalendar']['totalContributions']} bowls, "
-                        "one for each contribution this year, food stalls, a repair shop, a florist, people with neon umbrellas, traffic and the occasional police chase."))
+                        f"one for each contribution this year, a skewer grill showing a {st}-day streak, a repair shop with {prs} merged pull requests, a florist with {stars} stars, people with neon umbrellas, traffic and the occasional police chase."))
     with open(os.path.join(args.out, "city.svg"), "w", encoding="utf-8") as fh:
         fh.write(svg)
     labels = write_shops(user, args.out)
