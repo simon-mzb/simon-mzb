@@ -239,7 +239,6 @@ def marquee(x, y, w, h, step=4):
 
 
 def shops(user):
-    parts = json.load(open(os.path.join(SCENE, "shop-parts.json")))
     repos = top_repos(user)
     body, chosen = [], []
     for (x0, x1, col, core, cls), repo in zip(SLOTS, repos):
@@ -252,7 +251,6 @@ def shops(user):
         body.append(f'<rect x="{rx}" y="3" width="{pw:.0f}" height="30" fill="#0d0618" stroke="#2b1a44"/>')
         body.append(marquee(rx, 3, round(pw), 30))
         body.append(neon(t, col, cls) + neon(st, "#c9b6ff"))
-        body.append(f'<g transform="translate({x0} 0)">{parts[interior(repo, x0)]}</g>')
         chosen.append((repo, title, sub))
     return "".join(body), chosen
 
@@ -265,7 +263,7 @@ def write_shops(user, out):
         if i >= len(chosen):
             break
         repo, title, sub = chosen[i]
-        label = f"Featured project shop: {title} {sub.lower()}. Click to open the {repo['name']} repository."
+        label = f"Neon balcony bar, featured project on tap: {title} {sub.lower()}. Click to open the {repo['name']} repository."
         import re
         h = int(re.search(r'viewBox="0 0 320 (\d+)"', svg).group(1))
         part = svg.replace(f'viewBox="0 0 320 {h}" width="1280"', f'viewBox="{i * 160} 0 160 {h}" width="640"').replace("LABEL", escape(label, {'"': "&quot;"}))
