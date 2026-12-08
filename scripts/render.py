@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fills the neon city with live public profile data, once a day.
 
-- bazaar.svg: the ramen bar's window sign counts contributions of the last year
+- city.svg: the ramen bar's window sign counts contributions of the last year
   as bowls served; the chalkboard lists the top languages.
 - about.svg: the terminal names the two most recently pushed public repos.
 - shop-left/right.svg: the two most successful public repos get the shop fronts.
@@ -310,11 +310,11 @@ def main():
         user = fetch(os.environ["GITHUB_TOKEN"])
     os.makedirs(args.out, exist_ok=True)
     sign, board, _ = bazaar(user)
-    svg = open(os.path.join(SCENE, "bazaar-bg.svg"), encoding="utf-8").read()
+    svg = open(os.path.join(SCENE, "city-bg.svg"), encoding="utf-8").read()
     svg = svg.replace("<!--BOWLS-->", sign).replace("<!--MENU-->", board).replace("/*CSS*/", "").replace(
-        "LABEL", escape(f"Bazaar under the street: a ramen bar whose neon window sign counts {user['contributionsCollection']['contributionCalendar']['totalContributions']} bowls, "
-                        "one for each contribution this year, food stalls, a repair shop, a florist, and people with neon umbrellas."))
-    with open(os.path.join(args.out, "bazaar.svg"), "w", encoding="utf-8") as fh:
+        "LABEL", escape(f"Bazaar above a rainy neon street: a ramen bar whose neon window sign counts {user['contributionsCollection']['contributionCalendar']['totalContributions']} bowls, "
+                        "one for each contribution this year, food stalls, a repair shop, a florist, people with neon umbrellas, traffic and the occasional police chase."))
+    with open(os.path.join(args.out, "city.svg"), "w", encoding="utf-8") as fh:
         fh.write(svg)
     labels = write_shops(user, args.out)
     write_terminal(user, args.out)
