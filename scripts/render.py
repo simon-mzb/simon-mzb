@@ -286,9 +286,14 @@ def update_readme(path, labels):
 def bazaar(user):
     """Ramen window sign: contributions of the last year as bowls served. Chalkboard: top languages."""
     total = user["contributionsCollection"]["contributionCalendar"]["totalContributions"]
-    t, _ = text("ps2p", f"{total}", 48, 68, anchor="middle", fill="#ffc2d9")
-    b, _ = text("silk", "BOWLS", 48, 72.6, px=.6, anchor="middle", fill="#7ef9ff")
-    sign = (f'<g class="fk2">{neon(t, PINK)}</g>{b}')
+    # hologram in the window: number with chromatic fringes and scanlines
+    t, _ = text("silk", f"{total}", 48, 68, px=2, anchor="middle", fill="#ffd6e8")
+    b, _ = text("silk", "BOWLS", 48, 76, px=1, anchor="middle", fill="#c9fbff")
+    fr_l = t.replace('fill="#ffd6e8"', 'fill="#ff2a6d" opacity=".4" transform="translate(-1 0)"', 1)
+    fr_r = t.replace('fill="#ffd6e8"', 'fill="#05d9e8" opacity=".4" transform="translate(1 0)"', 1)
+    lines = "".join(f'<rect x="30" y="{y}" width="36" height="1" fill="#2a0a1a" opacity=".35"/>' for y in range(58, 78, 2))
+    sign = (f'<g class="hf"><rect x="30" y="56" width="36" height="22" fill="#ff2a6d" opacity=".08"/>{fr_l}{fr_r}'
+            f'{neon(t, PINK)}{b}{lines}</g>')
     board = []
     for k, (name, share, col) in enumerate(languages(user["repositories"])[:3]):
         y = 78 + k * 5
