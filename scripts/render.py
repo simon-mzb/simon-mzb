@@ -27,6 +27,7 @@ QUERY = """
 query($login: String!) {
   user(login: $login) {
     contributionsCollection {
+      totalCommitContributions
       contributionCalendar {
         totalContributions
         weeks { contributionDays { date contributionCount } }
@@ -238,19 +239,62 @@ def marquee(x, y, w, h, step=4):
     return "".join(f'<rect class="mq{1 + k % 2}" x="{bx}" y="{by}" width="1" height="1" fill="#ffe9a8"/>' for k, (bx, by) in enumerate(pts))
 
 
+HAND = ["..k.....", ".kwk....", ".kwk....", ".kwkkk..", ".kwwwwkk", "kkwwwwwk", "kwwwwwwk", ".kwwwwk.", "..kkkk.."]
+
+
+def pixels(rows, colors, x0, y0):
+    return "".join(f'<rect x="{x0 + x}" y="{y0 + y}" width="1" height="1" fill="{colors[c]}"/>'
+                   for y, row in enumerate(rows) for x, c in enumerate(row) if c in colors)
+
+
+def sign(repo, x0, x1, col, core, cls, k):
+    """A hanging lightbox: metal bezel with rivets, a bent neon tube along the inside, the repo name in neon,
+    a subtitle, a glass glare that sweeps across now and then, and a small tag below with the main language."""
+    title, sub = sign_text(repo)
+    cx = (x0 + x1) / 2
+    t, tw = text("silk", title, cx, 17, px=2, anchor="middle", fill=core)
+    st, sw = text("silk", sub, cx, 25, px=1, anchor="middle", fill="#e9e2ff")
+    w = round(max(tw, sw) + 14); w += w % 2
+    x, y, h = round(cx - w / 2), 4, 25
+    o = []
+    for cxh in (x + 8, x + w - 8):   # chains up to the pipe
+        o.append("".join(f'<rect x="{cxh}" y="{yy}" width="1" height="1" fill="{"#5a5f78" if yy % 2 else "#3a3f58"}"/>' for yy in range(-3, y)))
+    o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#1a1428"/>'
+             f'<rect x="{x}" y="{y}" width="{w}" height="1" fill="#4a3e66"/><rect x="{x}" y="{y + h - 1}" width="{w}" height="1" fill="#0a0612"/>'
+             f'<rect x="{x + 2}" y="{y + 2}" width="{w - 4}" height="{h - 4}" fill="#07040e"/>'
+             f'<rect x="{x + 2}" y="{y + 2}" width="{w - 4}" height="{h - 4}" fill="{col}" opacity=".06"/>')
+    o.append("".join(f'<rect x="{rx}" y="{ry}" width="1" height="1" fill="#8a8fa8"/>' for rx in (x + 1, x + w - 2) for ry in (y + 1, y + h - 2)))
+    # neon tube inside the bezel, with a gap where the tube bends back behind the box
+    gx = x + w - 14
+    tube = (f'<path d="M{gx},{y + 3.5} H{x + 3.5} V{y + h - 3.5} H{x + w - 3.5} V{y + 3.5} H{gx + 4}" fill="none" stroke="{col}" stroke-width="1" shape-rendering="auto"/>')
+    o.append(f'<g class="{cls}"><g filter="url(#glow)" opacity=".8">{tube}</g>{tube.replace(f'stroke="{col}"', 'stroke="#ffffff" stroke-opacity=".55"')}</g>')
+    o.append(neon(t, col, cls) + neon(st, "#c9b6ff"))
+    # glass glare
+    o.append(f'<clipPath id="sc{k}"><rect x="{x + 2}" y="{y + 2}" width="{w - 4}" height="{h - 4}"/></clipPath>'
+             f'<g clip-path="url(#sc{k})"><path class="glare" style="animation-delay:-{k * 3.1:.1f}s" d="M{x - 10},{y + h} l8,-{h} h3 l-8,{h}z" fill="#ffffff" opacity="0"/></g>')
+    # language tag hanging below
+    langs = repo.get("languages", {}).get("edges", [])
+    if langs:
+        n = langs[0]["node"]
+        lt, lw = text("silk", ABBR.get(n["name"], n["name"]) if len(n["name"]) > 8 else n["name"], 0, 0)
+        tw2 = round(lw) + 9
+        tx, ty = round(cx - tw2 / 2), y + h + 2
+        lt, _ = text("silk", ABBR.get(n["name"], n["name"]) if len(n["name"]) > 8 else n["name"], tx + 6, ty + 6, fill="#d8d0ec")
+        o.append(f'<rect x="{tx + 2}" y="{y + h}" width="1" height="2" fill="#5a5f78"/><rect x="{tx + tw2 - 3}" y="{y + h}" width="1" height="2" fill="#5a5f78"/>'
+                 f'<rect x="{tx}" y="{ty}" width="{tw2}" height="8" fill="#120c1e"/><rect x="{tx}" y="{ty}" width="{tw2}" height="1" fill="#3a2e52"/>'
+                 f'<rect x="{tx + 2}" y="{ty + 3}" width="2" height="2" fill="{escape(n["color"] or col)}"/>{lt}')
+    # a pixel hand taps the corner: the sign is a link
+    o.append(f'<g class="tap"><g transform="translate({x + w - 7} {y + h - 6})">{pixels(HAND, {"k": "#05030a", "w": "#f4ecff"}, 0, 0)}</g></g>'
+             f'<circle class="ring" cx="{x + w - 5}" cy="{y + h - 6}" r="3" fill="none" stroke="{col}" stroke-width=".8" shape-rendering="auto"/>')
+    return "".join(o), title, sub
+
+
 def shops(user):
     repos = top_repos(user)
     body, chosen = [], []
-    for (x0, x1, col, core, cls), repo in zip(SLOTS, repos):
-        title, sub = sign_text(repo)
-        cx = (x0 + x1) / 2
-        t, tw = text("silk", title, cx, 18, px=2, anchor="middle", fill=core)
-        st, sw = text("silk", sub, cx, 28, px=1, anchor="middle", fill="#e9e2ff")
-        pw = max(tw, sw) + 12
-        rx = round(cx - pw / 2)
-        body.append(f'<rect x="{rx}" y="3" width="{pw:.0f}" height="30" fill="#0d0618" stroke="#2b1a44"/>')
-        body.append(marquee(rx, 3, round(pw), 30))
-        body.append(neon(t, col, cls) + neon(st, "#c9b6ff"))
+    for k, ((x0, x1, col, core, cls), repo) in enumerate(zip(SLOTS, repos)):
+        markup, title, sub = sign(repo, x0, x1, col, core, cls, k)
+        body.append(markup)
         chosen.append((repo, title, sub))
     return "".join(body), chosen
 
@@ -311,7 +355,10 @@ def holo(markup, col):
 def stat_panel(x, y, w, h, big, small, col, core, cls):
     """A small holo panel: the number big, what it means in plain words below it."""
     cx = x + w / 2
-    t, _ = text("silk", big, cx, y + 12, px=2, anchor="middle", fill=core)
+    t, tw = text("silk", big, cx, y + 12, px=2, anchor="middle", fill=core)
+    if tw + 4 > w:   # a long number widens the panel around its centre
+        w = round(tw + 4); x = min(round(cx - w / 2), 318 - w); cx = x + w / 2
+        t, tw = text("silk", big, cx, y + 12, px=2, anchor="middle", fill=core)
     b, bw = text("silk", small, cx, y + h - 3, px=1, anchor="middle", fill="#ffffff")
     lines = "".join(f'<rect x="{x}" y="{yy}" width="{w}" height="1" fill="#05030a" opacity=".3"/>' for yy in range(y + 2, y + h - 1, 2))
     return (f'<g class="{cls}"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{col}" opacity=".10"/>'
@@ -319,33 +366,109 @@ def stat_panel(x, y, w, h, big, small, col, core, cls):
             f'<rect x="{cx - bw / 2 - 2:.0f}" y="{y + h - 9}" width="{bw + 4:.0f}" height="8" fill="#05030a" opacity=".7"/>{b}</g>')
 
 
+def calendar_days(user):
+    days = [d for w in user["contributionsCollection"]["contributionCalendar"]["weeks"] for d in w["contributionDays"]]
+    return sorted(days, key=lambda d: d["date"])
+
+
+def best_run(user):
+    best = run = 0
+    for d in calendar_days(user):
+        run = run + 1 if d["contributionCount"] else 0
+        best = max(best, run)
+    return best
+
+
+def compact(n):
+    return f"{n / 1000:.1f}K".replace(".0K", "K") if n >= 1000 else str(n)
+
+
+def stat_pool(user):
+    """Every stat a shop panel can show: (key, value, number text, long label, short label, minimum to look good).
+    Stars or PRs may stay small for a long time, so each panel falls back to the next stat that looks decent."""
+    repos = user["repositories"]["nodes"]
+    days = calendar_days(user)
+    cc = user["contributionsCollection"]
+    v = {"streak": streak(user), "run": best_run(user),
+         "prs": user.get("pullRequests", {}).get("totalCount", 0),
+         "stars": sum(r.get("stargazerCount", 0) for r in repos),
+         "active": sum(1 for d in days if d["contributionCount"]),
+         "commits": cc.get("totalCommitContributions", 0),
+         "repos": user["repositories"].get("totalCount", len(repos)),
+         "langs": len({e["node"]["name"] for r in repos for e in r["languages"]["edges"]}),
+         "topday": max((d["contributionCount"] for d in days), default=0)}
+    meta = {"streak": ("{}D", "STREAK", "STREAK", 3), "run": ("{}D", "BEST RUN", "RUN", 5),
+            "prs": ("{}", "MERGED PRS", "PRS", 3), "stars": ("{}", "STARS", "STARS", 10),
+            "active": ("{}", "ACTIVE DAYS", "DAYS", 10), "commits": ("{}", "COMMITS", "COMMITS", 20),
+            "repos": ("{}", "REPOS", "REPOS", 3), "langs": ("{}", "LANGUAGES", "LANGS", 3),
+            "topday": ("{}", "BEST DAY", "TOP DAY", 5)}
+    return {k: (v[k], meta[k][0].format(compact(v[k])), *meta[k][1:]) for k in meta}
+
+
+PANELS = [  # marker, x, y, w, h, colours, flicker class, preferred stats in order
+    ("GRILL", 150, 82, 38, 20, "#ffd319", "#fff6c8", "hf2", ["streak", "run", "active", "topday", "commits"]),
+    ("REPAIR", 203, 72, 52, 20, "#05d9e8", "#d8fcff", "hf3", ["prs", "commits", "active", "repos", "langs"]),
+    ("FLOWERS", 285, 56, 28, 20, "#3dffa0", "#d8ffe8", "hf", ["stars", "repos", "langs", "run", "active"])]
+
+
+def pick_stats(pool, panels=PANELS):
+    """Each panel takes its first preferred stat that clears its minimum and is not shown elsewhere.
+    If none does, it takes the unused stat that is largest relative to its minimum."""
+    used, out = set(), {}
+    for name, *_, prefs in panels:
+        ok = [k for k in prefs if k not in used and pool[k][0] >= pool[k][4]]
+        k = ok[0] if ok else max((k for k in pool if k not in used), key=lambda k: pool[k][0] / pool[k][4])
+        used.add(k); out[name] = k
+    return out
+
+
 def shop_stats(user):
-    """Grill: current streak. Repair: merged pull requests. Florist: stars on public repos."""
-    stars = sum(r["stargazerCount"] for r in user["repositories"]["nodes"])
-    prs = user.get("pullRequests", {}).get("totalCount", 0)
-    return {"GRILL": stat_panel(150, 82, 38, 20, f"{streak(user)}D", "STREAK", "#ffd319", "#fff6c8", "hf2"),
-            "REPAIR": stat_panel(203, 72, 52, 20, f"{prs}", "MERGED PRS", "#05d9e8", "#d8fcff", "hf3"),
-            "FLOWERS": stat_panel(285, 56, 28, 20, f"{stars}", "STARS", "#3dffa0", "#d8ffe8", "hf")}, (streak(user), prs, stars)
+    pool = stat_pool(user)
+    choice = pick_stats(pool)
+    panels, said = {}, []
+    for name, x, y, w, h, col, core, cls, _ in PANELS:
+        val, big, long_, short, _m = pool[choice[name]]
+        label = long_ if text("silk", long_, 0, 0)[1] <= w + 12 else short
+        if val == 0:   # nothing worth showing yet: the shop is simply open
+            big, label, long_ = "OPEN", "24/7", "open 24/7"
+        panels[name] = stat_panel(x, y, w, h, big, label, col, core, cls)
+        said.append(f"{big} {long_.lower()}")
+    return panels, said
+
+
+ABBR = {"Python": "PY", "Jupyter Notebook": "NB", "TypeScript": "TS", "JavaScript": "JS", "HTML": "HTML", "CSS": "CSS",
+        "Shell": "SH", "R": "R", "C++": "C++", "C#": "C#", "C": "C", "Java": "JAVA", "Go": "GO", "Rust": "RUST",
+        "TeX": "TEX", "Kotlin": "KT", "Swift": "SWFT", "Ruby": "RB", "PHP": "PHP", "Dart": "DART", "Other": "ETC"}
+
 
 def bazaar(user):
-    """Ramen window sign: contributions of the last year as bowls served. Chalkboard: top languages."""
+    """Ramen window sign: contributions of the last year. Chalkboard: top languages."""
     total = user["contributionsCollection"]["contributionCalendar"]["totalContributions"]
-    # hologram in the window: number with chromatic fringes and scanlines
-    t, _ = text("silk", f"{total}", 48, 68, px=2, anchor="middle", fill="#ffd6e8")
-    b, _ = text("silk", "BOWLS", 48, 76, px=1, anchor="middle", fill="#c9fbff")
+    t, _ = text("silk", compact(total) if total else "---", 48, 68, px=2, anchor="middle", fill="#ffd6e8")
     fr_l = t.replace('fill="#ffd6e8"', 'fill="#ff2a6d" opacity=".4" transform="translate(-1 0)"', 1)
     fr_r = t.replace('fill="#ffd6e8"', 'fill="#05d9e8" opacity=".4" transform="translate(1 0)"', 1)
+    # a little steaming bowl under the number: the counter still reads as "bowls served"
+    bowl = ('<g transform="translate(44 71)"><rect x="0" y="2" width="9" height="1" fill="#ff8ab0"/><rect x="1" y="3" width="7" height="1" fill="#ff2a6d"/>'
+            '<rect x="2" y="4" width="5" height="1" fill="#c81e56"/><rect x="2" y="1" width="1" height="1" fill="#ffd319"/><rect x="5" y="1" width="2" height="1" fill="#fff6c8"/>'
+            '<rect x="7" y="-2" width="1" height="4" fill="#e8e0d0"/><rect x="8" y="-3" width="1" height="4" fill="#e8e0d0"/></g>')
     lines = "".join(f'<rect x="30" y="{y}" width="36" height="1" fill="#2a0a1a" opacity=".35"/>' for y in range(58, 78, 2))
     plain, pw = text("silk", "CONTRIBS", 48, 84, px=1, anchor="middle", fill="#ffffff")
     sign = (f'<g class="hf"><rect x="30" y="56" width="36" height="22" fill="#ff2a6d" opacity=".08"/>{fr_l}{fr_r}'
-            f'{neon(t, PINK)}{b}{lines}</g>'
+            f'{neon(t, PINK)}{bowl}{lines}</g>'
             f'<rect x="{48 - pw / 2 - 2:.0f}" y="78" width="{pw + 4:.0f}" height="8" fill="#05030a" opacity=".7"/>{plain}')
-    board = []
+    # chalkboard: three dishes of the day, one per top language, with a bar for its share
+    board = [f'<rect x="104.5" y="71.5" width="22" height="22" fill="#14201c" stroke="#6a4a2a"/>'
+             f'<path d="M107,95 l-2,5 M124,95 l2,5" stroke="#5a3a2a" stroke-width="1"/>'
+             f'<rect x="107" y="74" width="17" height="1" fill="#e8f0e8" opacity=".35"/>']
     for k, (name, share, col) in enumerate(languages(user["repositories"])[:3]):
-        y = 78 + k * 5
-        g, _ = text("silk", name[:2], 110, y, px=.8, fill="#e8f0e8")
-        board.append(f'{g}<rect x="118" y="{y - 3}" width="{max(1, round(share * 5))}" height="2" fill="{escape(col)}"/>')
-    return sign, "".join(board), f"{total} bowls served"
+        y = 81 + k * 6
+        ab = ABBR.get(name, name[:3].upper())
+        g, gw = text("silk", ab, 107, y, px=1, fill="#e8f0e8")
+        if gw > 13:
+            g, gw = text("silk", ab[:2], 107, y, px=1, fill="#e8f0e8")
+        board.append(f'{g}<rect x="121" y="{y - 4}" width="3" height="4" fill="#0c1410"/>'
+                     f'<rect x="121" y="{y - max(1, round(share * 4))}" width="3" height="{max(1, round(share * 4))}" fill="{escape(col)}"/>')
+    return sign, "".join(board), f"{total} contributions this year"
 
 
 def main():
@@ -361,14 +484,14 @@ def main():
         user = fetch(os.environ["GITHUB_TOKEN"])
     os.makedirs(args.out, exist_ok=True)
     sign, board, _ = bazaar(user)
-    panels, (st, prs, stars) = shop_stats(user)
+    panels, said = shop_stats(user)
     svg = open(os.path.join(SCENE, "city-bg.svg"), encoding="utf-8").read()
     svg = svg.replace("<!--BOWLS-->", sign).replace("<!--MENU-->", board)
     for k, v in panels.items():
         svg = svg.replace(f"<!--{k}-->", v)
     svg = svg.replace("/*CSS*/", "").replace(
-        "LABEL", escape(f"Bazaar above a rainy neon street: a ramen bar whose neon window sign counts {user['contributionsCollection']['contributionCalendar']['totalContributions']} bowls, "
-                        f"one for each contribution this year, a skewer grill showing a {st}-day streak, a repair shop with {prs} merged pull requests, a florist with {stars} stars, people with neon umbrellas, traffic and the occasional police chase."))
+        "LABEL", escape(f"Bazaar above a rainy neon street: a ramen bar whose neon window sign counts {compact(user['contributionsCollection']['contributionCalendar']['totalContributions'])} contributions this year, "
+                        f"holo signs at the grill, repair shop and florist showing {said[0]}, {said[1]} and {said[2]}, people with neon umbrellas, traffic and the occasional police chase."))
     with open(os.path.join(args.out, "city.svg"), "w", encoding="utf-8") as fh:
         fh.write(svg)
     labels = write_shops(user, args.out)
