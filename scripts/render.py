@@ -453,12 +453,21 @@ def streak(user):
     return n
 
 
-def holo(markup, col):
-    """Hologram look for render-time text: colour fringes, glow, crisp core."""
+def holo(markup, col, fringe=.22):
+    """Hologram look for render-time text: faint colour fringes, glow, crisp core."""
     import re
-    l = re.sub(r'<g fill="[^"]*"', '<g fill="#ff2a6d" opacity=".4" transform="translate(-1 0)"', markup, count=1)
-    r = re.sub(r'<g fill="[^"]*"', '<g fill="#05d9e8" opacity=".4" transform="translate(1 0)"', markup, count=1)
+    l = re.sub(r'<g fill="[^"]*"', f'<g fill="#ff2a6d" opacity="{fringe}" transform="translate(-1 0)"', markup, count=1)
+    r = re.sub(r'<g fill="[^"]*"', f'<g fill="#05d9e8" opacity="{fringe}" transform="translate(1 0)"', markup, count=1)
     return l + r + neon(markup, col)
+
+
+def label_plate(cx, y, label, col, core):
+    """The caption under every shop number, in one style: dark plate, thin line in the shop colour, light text.
+    y is the top of the plate (8 high). It does not flicker, so it always reads."""
+    b, bw = text("silk", label, cx, y + 7, px=1, anchor="middle", fill=core)
+    x = round(cx - bw / 2 - 3)
+    return (f'<rect x="{x}" y="{y}" width="{round(bw) + 6}" height="9" fill="#05030a" opacity=".88"/>'
+            f'<rect x="{x}" y="{y}" width="{round(bw) + 6}" height="1" fill="{col}" opacity=".8"/>{b}')
 
 
 def stat_panel(x, y, w, h, big, small, col, core, cls):
@@ -468,11 +477,11 @@ def stat_panel(x, y, w, h, big, small, col, core, cls):
     if tw + 4 > w:   # a long number widens the panel around its centre
         w = round(tw + 4); x = min(round(cx - w / 2), 318 - w); cx = x + w / 2
         t, tw = text("silk", big, cx, y + 12, px=2, anchor="middle", fill=core)
-    b, bw = text("silk", small, cx, y + h - 3, px=1, anchor="middle", fill="#ffffff")
-    lines = "".join(f'<rect x="{x}" y="{yy}" width="{w}" height="1" fill="#05030a" opacity=".3"/>' for yy in range(y + 2, y + h - 1, 2))
-    return (f'<g class="{cls}"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{col}" opacity=".10"/>'
-            f'<rect x="{x}" y="{y}" width="{w}" height="1" fill="{col}" opacity=".6"/>{holo(t, col)}{lines}'
-            f'<rect x="{cx - bw / 2 - 2:.0f}" y="{y + h - 9}" width="{bw + 4:.0f}" height="8" fill="#05030a" opacity=".7"/>{b}</g>')
+    lines = "".join(f'<rect x="{x}" y="{yy}" width="{w}" height="1" fill="#05030a" opacity=".15"/>' for yy in range(y + 2, y + 13, 2))
+    return (f'<rect x="{x}" y="{y}" width="{w}" height="{h - 6}" fill="#05030a" opacity=".55"/>'
+            f'<g class="{cls}"><rect x="{x}" y="{y}" width="{w}" height="{h - 6}" fill="{col}" opacity=".10"/>'
+            f'<rect x="{x}" y="{y}" width="{w}" height="1" fill="{col}" opacity=".6"/>{holo(t, col)}{lines}</g>'
+            + label_plate(cx, y + h - 9, small, col, core))
 
 
 def calendar_days(user):
@@ -531,6 +540,9 @@ def pick_stats(pool, panels=PANELS):
     return out
 
 
+ZERO = {"GRILL": ("HOT", "SKEWERS"), "REPAIR": ("FIX", "ANYTHING"), "FLOWERS": ("NEW", "BLOOMS")}
+
+
 def shop_stats(user):
     pool = stat_pool(user)
     choice = pick_stats(pool)
@@ -538,8 +550,8 @@ def shop_stats(user):
     for name, x, y, w, h, col, core, cls, _ in PANELS:
         val, big, long_, short, _m = pool[choice[name]]
         label = long_ if text("silk", long_, 0, 0)[1] <= w + 12 else short
-        if val == 0:   # nothing worth showing yet: the shop is simply open
-            big, label, long_ = "OPEN", "24/7", "open 24/7"
+        if val == 0:   # nothing worth showing yet: each shop shows its own little slogan instead
+            big, label = ZERO[name]; long_ = f"{big} {label}".lower()
         panels[name] = stat_panel(x, y, w, h, big, label, col, core, cls)
         said.append(f"{big} {long_.lower()}")
     return panels, said
@@ -553,18 +565,17 @@ ABBR = {"Python": "PY", "Jupyter Notebook": "NB", "TypeScript": "TS", "JavaScrip
 def bazaar(user):
     """Ramen window sign: contributions of the last year. Chalkboard: top languages."""
     total = user["contributionsCollection"]["contributionCalendar"]["totalContributions"]
-    t, _ = text("silk", compact(total) if total else "---", 48, 68, px=2, anchor="middle", fill="#ffd6e8")
-    fr_l = t.replace('fill="#ffd6e8"', 'fill="#ff2a6d" opacity=".4" transform="translate(-1 0)"', 1)
-    fr_r = t.replace('fill="#ffd6e8"', 'fill="#05d9e8" opacity=".4" transform="translate(1 0)"', 1)
+    t, _ = text("silk", compact(total) if total else "OPEN", 48, 68, px=2, anchor="middle", fill="#ffd6e8")
+    fr_l = t.replace('fill="#ffd6e8"', 'fill="#ff2a6d" opacity=".22" transform="translate(-1 0)"', 1)
+    fr_r = t.replace('fill="#ffd6e8"', 'fill="#05d9e8" opacity=".22" transform="translate(1 0)"', 1)
     # a little steaming bowl under the number: the counter still reads as "bowls served"
     bowl = ('<g transform="translate(44 71)"><rect x="0" y="2" width="9" height="1" fill="#ff8ab0"/><rect x="1" y="3" width="7" height="1" fill="#ff2a6d"/>'
             '<rect x="2" y="4" width="5" height="1" fill="#c81e56"/><rect x="2" y="1" width="1" height="1" fill="#ffd319"/><rect x="5" y="1" width="2" height="1" fill="#fff6c8"/>'
             '<rect x="7" y="-2" width="1" height="4" fill="#e8e0d0"/><rect x="8" y="-3" width="1" height="4" fill="#e8e0d0"/></g>')
-    lines = "".join(f'<rect x="30" y="{y}" width="36" height="1" fill="#2a0a1a" opacity=".35"/>' for y in range(58, 78, 2))
-    plain, pw = text("silk", "CONTRIBS", 48, 84, px=1, anchor="middle", fill="#ffffff")
-    sign = (f'<g class="hf"><rect x="30" y="56" width="36" height="22" fill="#ff2a6d" opacity=".08"/>{fr_l}{fr_r}'
-            f'{neon(t, PINK)}{bowl}{lines}</g>'
-            f'<rect x="{48 - pw / 2 - 2:.0f}" y="78" width="{pw + 4:.0f}" height="8" fill="#05030a" opacity=".7"/>{plain}')
+    lines = "".join(f'<rect x="30" y="{y}" width="36" height="1" fill="#2a0a1a" opacity=".18"/>' for y in range(58, 70, 2))
+    sign = (f'<rect x="30" y="56" width="36" height="22" fill="#05030a" opacity=".45"/>'
+            f'<g class="hf"><rect x="30" y="56" width="36" height="22" fill="#ff2a6d" opacity=".08"/>{fr_l}{fr_r}'
+            f'{neon(t, PINK)}{bowl}{lines}</g>' + label_plate(48, 78, "CONTRIBS" if total else "NOODLES", PINK, "#ffd6e8"))
     # chalkboard: three dishes of the day, one per top language, with a bar for its share
     board = [f'<rect x="104.5" y="71.5" width="22" height="22" fill="#14201c" stroke="#6a4a2a"/>'
              f'<path d="M107,95 l-2,5 M124,95 l2,5" stroke="#5a3a2a" stroke-width="1"/>'
