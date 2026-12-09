@@ -328,6 +328,9 @@ def tube_pixels(x, y, w, h, gap):
     return T
 
 
+LANG_TAG = False   # small tag with the repo's main language under each sign (off: it read like a random word)
+
+
 def sign(repo, x0, x1, col, core, cls, k):
     """A hanging lightbox: detailed metal bezel, a bent neon tube with clips and electrodes, the repo name
     in neon, a subtitle, a glass glare now and then, and a small tag below with the main language."""
@@ -375,7 +378,7 @@ def sign(repo, x0, x1, col, core, cls, k):
     o.append(f'<rect x="{px_ + 1}" y="{y}" width="{pw - 2}" height="4" fill="#d8a838"/>{runs(plate)}{pt}{runs(vents)}')
     o.append(f'<clipPath id="sc{k}"><rect x="{x + 3}" y="{y + 4}" width="{w - 6}" height="{h - 7}"/></clipPath>'
              f'<g clip-path="url(#sc{k})"><path class="glare" style="animation-delay:-{k * 3.1:.1f}s" d="M{x - 10},{y + h} l9,-{h} h3 l-9,{h}z" fill="#ffffff" opacity="0"/></g>')
-    langs = repo.get("languages", {}).get("edges", [])
+    langs = repo.get("languages", {}).get("edges", []) if LANG_TAG else []
     if langs:
         n = langs[0]["node"]
         name = ABBR.get(n["name"], n["name"]) if len(n["name"]) > 8 else n["name"]
@@ -657,9 +660,12 @@ def newest_repo(user):
     return max(repos, key=lambda r: r["createdAt"]) if repos else None
 
 
+ZEPPELIN = False   # the airship is switched off for now; set to True to bring it back
+
+
 def zeppelin(repo):
     """A slow airship crossing the sky with an LED banner naming the newest project."""
-    if not repo:
+    if not repo or not ZEPPELIN:
         return "", ""
     words = [w.upper() for w in repo["name"].replace("_", "-").split("-") if w]
     label = "NEW: " + (fit(words, 74) or words[0][:12])
@@ -706,7 +712,7 @@ def write_hero(user, out, phase, event):
     svg = open(os.path.join(SCENE, "hero-bg.svg"), encoding="utf-8").read()
     when = {"dawn": "at dawn", "day": "on an overcast day", "dusk": "at dusk", "night": "at night"}[phase]
     label = (f"SIMON-MZB in pink neon on a rooftop above a rainy pixel-art city {when}, where a black cat sometimes wanders"
-             + (f", an airship advertises the newest project, {repo['name']}" if repo else "")
+             + (f", an airship advertises the newest project, {repo['name']}" if repo and ZEPPELIN else "")
              + (", fireworks over the skyline" if event else "") + ". NLP, human-centred AI, data.")
     svg = svg.replace("<!--ZEP-->", zep).replace("/*CSS*/", zcss + PHASE_CSS).replace("LABEL", escape(label, {'"': "&quot;"}))
     with open(os.path.join(out, "hero.svg"), "w", encoding="utf-8") as fh:
