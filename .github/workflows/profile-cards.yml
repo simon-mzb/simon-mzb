@@ -1,0 +1,50 @@
+name: City grid
+
+# Fills the README scene with public profile data: contributions on the ramen bar's
+# window sign, top languages on its menu board, stats on the shop panels, the most
+# successful public repos as signs over the balcony bar, the newest repo on the airship,
+# the two most recently active repos in the terminal. Runs four times a day so the city
+# shows dawn, day, dusk and night (UTC); weekend nights and big contribution days get a
+# party and fireworks. The city's own commits are not counted in the stats.
+on:
+  schedule:
+    - cron: "17 5 * * *"    # dawn
+    - cron: "17 11 * * *"   # day
+    - cron: "17 17 * * *"   # dusk
+    - cron: "17 22 * * *"   # night
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/**", "assets/scene/*-bg.svg", "assets/scene/*.json", ".github/workflows/profile-cards.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: city-grid
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # the full log, to leave the city's own commits out of the stats
+
+      - name: Render the bazaar sign, terminal and shop fronts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROFILE_LOGIN: ${{ github.repository_owner }}
+        run: |
+          python3 scripts/render.py --out dist --readme README.md
+          cp dist/hero.svg dist/city.svg dist/about.svg dist/shop-left.svg dist/shop-right.svg assets/scene/
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet; then echo "No change"; exit 0; fi
+          git config user.name "simon-mzb"
+          git config user.email "107435583+simon-mzb@users.noreply.github.com"
+          git add assets/scene README.md
+          git commit -m "Update the neon city"
+          git push
