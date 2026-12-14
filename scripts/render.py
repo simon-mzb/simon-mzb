@@ -627,10 +627,43 @@ def discount_self(user, own):
         cc["totalCommitContributions"] = max(0, cc["totalCommitContributions"] - removed)
 
 
+def city_clock(now):
+    """Local time of the city: UTC plus CITY_UTC_OFFSET hours, plus one hour in summer when CITY_DST=eu
+    (last Sunday of March to last Sunday of October, switching at 01:00 UTC)."""
+    off = int(os.environ.get("CITY_UTC_OFFSET", "0"))
+    if os.environ.get("CITY_DST") == "eu":
+        def last_sunday(month):
+            d = dt.datetime(now.year, month, 31 if month in (3, 10) else 30, 1, tzinfo=dt.timezone.utc)
+            return d - dt.timedelta(days=(d.weekday() + 1) % 7)
+        if last_sunday(3) <= now < last_sunday(10):
+            off += 1
+    return now + dt.timedelta(hours=off), off
+
+
+def sun_times(local, std_off):
+    """Rough sunrise and sunset in local hours for latitude CITY_LAT, from the day of the year.
+    Good to a quarter of an hour or so, which is all the sky needs."""
+    import math
+    lat = math.radians(float(os.environ.get("CITY_LAT", "50")))
+    n = local.timetuple().tm_yday
+    decl = math.radians(23.44) * math.sin(2 * math.pi * (284 + n) / 365)
+    x = max(-1.0, min(1.0, -math.tan(lat) * math.tan(decl)))
+    half = math.degrees(math.acos(x)) / 15                        # half the day length, in hours
+    noon = 12.3                                                   # solar noon in standard time, roughly
+    return noon - half, noon + half
+
+
 def phase_of(now):
-    """Time of day on the city's own clock: UTC shifted by CITY_UTC_OFFSET hours (set in the workflow)."""
-    h = (now.hour + int(os.environ.get("CITY_UTC_OFFSET", "0"))) % 24
-    return "dawn" if 6 <= h < 9 else "day" if 9 <= h < 16 else "dusk" if 16 <= h < 19 else "night"
+    """Dawn around sunrise, day, dusk around sunset, night, on the city's clock and season."""
+    local, off = city_clock(now)
+    std = int(os.environ.get("CITY_UTC_OFFSET", "0"))
+    rise, sset = sun_times(local, std)
+    rise += off - std; sset += off - std                          # summer time shifts the clock, not the sun
+    h = local.hour + local.minute / 60
+    if rise - .75 <= h < rise + 1.5: return "dawn"
+    if rise + 1.5 <= h < sset - 1: return "day"
+    if sset - 1 <= h < sset + .75: return "dusk"
+    return "night"
 
 
 def big_day(user):
@@ -739,7 +772,7 @@ def main():
         discount_self(user, self_commits())
     now = dt.datetime.now(dt.timezone.utc)
     phase = phase_of(now) if args.phase == "auto" else args.phase
-    local = now + dt.timedelta(hours=int(os.environ.get("CITY_UTC_OFFSET", "0")))
+    local, _ = city_clock(now)
     party = args.party or (local.weekday() in (4, 5) and phase == "night")
     event = args.event or big_day(user)
     global PHASE_CSS
