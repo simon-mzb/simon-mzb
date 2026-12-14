@@ -628,8 +628,9 @@ def discount_self(user, own):
 
 
 def phase_of(now):
-    h = now.hour
-    return "dawn" if 4 <= h < 10 else "day" if 10 <= h < 16 else "dusk" if 16 <= h < 20 else "night"
+    """Time of day on the city's own clock: UTC shifted by CITY_UTC_OFFSET hours (set in the workflow)."""
+    h = (now.hour + int(os.environ.get("CITY_UTC_OFFSET", "0"))) % 24
+    return "dawn" if 6 <= h < 9 else "day" if 9 <= h < 16 else "dusk" if 16 <= h < 19 else "night"
 
 
 def big_day(user):
@@ -738,7 +739,8 @@ def main():
         discount_self(user, self_commits())
     now = dt.datetime.now(dt.timezone.utc)
     phase = phase_of(now) if args.phase == "auto" else args.phase
-    party = args.party or (now.weekday() in (4, 5) and phase == "night")
+    local = now + dt.timedelta(hours=int(os.environ.get("CITY_UTC_OFFSET", "0")))
+    party = args.party or (local.weekday() in (4, 5) and phase == "night")
     event = args.event or big_day(user)
     global PHASE_CSS
     PHASE_CSS = phase_css(phase, party, event)
